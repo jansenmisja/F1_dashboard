@@ -2752,6 +2752,8 @@ with tabs[2]:
                     "SprintFastestLap_sec",
                     value=80.0,
                     min_value=0.001,
+                    step=0.001,
+                    format="%.3f",
                 )
             else:
                 sprint_fastest = None
@@ -2760,6 +2762,8 @@ with tabs[2]:
                 "PoleTime_sec",
                 value=80.0,
                 min_value=0.001,
+                step=0.001,
+                format="%.3f",
             )
 
             compound = st.text_input(
