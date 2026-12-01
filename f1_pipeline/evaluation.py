@@ -6,6 +6,11 @@ from f1_pipeline.schemas import (
 )
 
 from dataclasses import dataclass
+from f1_pipeline.evaluation_metrics_extension import (
+    offset_ape,
+    cumulative_at_event,
+    CUMULATIVE_COLUMNS,
+)
 from typing import Dict
 import math
 
@@ -48,6 +53,7 @@ class EvaluationMetrics:
     target_offset_sec: float
     Error_offset: float
     AbsError_offset: float
+    APE_pct_offset: float
 
 
 def _finite_positive(
@@ -280,6 +286,13 @@ def calculate_evaluation_metrics(
             abs(
                 error_offset
             ),
+
+        APE_pct_offset=
+            offset_ape(
+                predicted_fastest_lap_sec,
+                actual,
+                record,
+            ),
     )
 
 
@@ -326,6 +339,7 @@ EVALUATION_WRITE_COLUMNS = (
     "target_offset_sec",
     "Error_offset",
     "AbsError_offset",
+    "APE_pct_offset",
 )
 
 
@@ -500,7 +514,10 @@ def _historical_evaluate_race(
     # --------------------------------------------------------
     # 3. Leakage guard
     # --------------------------------------------------------
-    for col in EVALUATION_WRITE_COLUMNS:
+    for col in (
+        *EVALUATION_WRITE_COLUMNS,
+        *CUMULATIVE_COLUMNS,
+    ):
 
         if (
             col in df_test.columns
@@ -647,6 +664,19 @@ def _historical_evaluate_race(
             col
         ]
 
+    cumulative_values = cumulative_at_event(
+        overview_new,
+        year,
+        gp_slug,
+    )
+
+    for col, value in cumulative_values.items():
+
+        if col not in overview_new.columns:
+            overview_new[col] = np.nan
+
+        overview_new.loc[mo, col] = value
+
     # Status blijft hier predicted.
     # Alleen lifecycle mag status wijzigen.
     overview_new.loc[
@@ -697,7 +727,10 @@ def _historical_evaluate_race(
         )
 
         for col, expected in (
-            metric_values.items()
+            {
+                **metric_values,
+                **cumulative_values,
+            }.items()
         ):
 
             actual = pd.to_numeric(
@@ -710,6 +743,23 @@ def _historical_evaluate_race(
                 ),
                 errors="coerce",
             ).iloc[0]
+
+            if pd.isna(expected):
+
+                allowed_undefined = (
+                    "APE_pct_offset",
+                    "Cumulative_R2",
+                )
+
+                if (
+                    col not in allowed_undefined
+                    or not pd.isna(actual)
+                ):
+                    raise RuntimeError(
+                        f"Unexpected undefined KPI {col}"
+                    )
+
+                continue
 
             if pd.isna(actual):
 
@@ -822,7 +872,10 @@ def _historical_evaluate_race(
     )
 
     # Hard leakage guard after lifecycle transition.
-    for col in EVALUATION_WRITE_COLUMNS:
+    for col in (
+        *EVALUATION_WRITE_COLUMNS,
+        *CUMULATIVE_COLUMNS,
+    ):
 
         if (
             col in final_test.columns
@@ -868,7 +921,10 @@ def _historical_evaluate_race(
                     ]
                 )
             for col
-            in EVALUATION_WRITE_COLUMNS
+            in (
+                *EVALUATION_WRITE_COLUMNS,
+                *CUMULATIVE_COLUMNS,
+            )
         },
     }
 

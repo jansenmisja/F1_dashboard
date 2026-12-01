@@ -75,7 +75,20 @@ def _allowed(name):
     return (not path.is_absolute() and '..' not in path.parts and '\\' not in name
             and path.parts and path.parts[0] in SCOPES
             and not any(part.startswith('.') or 'backup' in part.lower() for part in path.parts)
-            and path.suffix.lower() in EXTENSIONS)
+            and (
+                path.suffix.lower() in EXTENSIONS
+
+                or (
+                    path.suffix.lower() == '.pdf'
+
+                    and path.parts[:4] == (
+                        'data',
+                        'processed',
+                        'audit',
+                        'evidence',
+                    )
+                )
+            ))
 
 def decode(data):
     try:
@@ -86,7 +99,15 @@ def decode(data):
             names = [f.filename for f in files]
             if len(set(names)) != len(names) or not all(_allowed(name) for name in names):
                 raise CloudStorageError('State-archief bevat ongeldige of dubbele paden.')
-            return {f.filename: bundle.read(f) for f in files}
+            result = {
+                f.filename: bundle.read(f)
+                for f in files
+            }
+
+            for name, content in result.items():
+                _validate_evidence_bytes(name, content)
+
+            return result
     except (zipfile.BadZipFile, RuntimeError, ValueError) as exc:
         if isinstance(exc, CloudStorageError):
             raise
@@ -113,6 +134,8 @@ def encode(files):
         for name, data in sorted(files.items()):
             if not _allowed(name):
                 raise CloudStorageError('Ongeldig projectpad: ' + name)
+            _validate_evidence_bytes(name, data)
+
             item = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
             item.compress_type = zipfile.ZIP_DEFLATED
             bundle.writestr(item, data)
@@ -226,3 +249,21 @@ def bootstrap():
     from .storage_transactions import transaction
     with transaction():
         refresh(bootstrap=True)
+
+
+def _validate_evidence_bytes(name, data):
+
+    if PurePosixPath(name).suffix.lower() != '.pdf':
+        return
+
+    if (
+        len(data) > 5 * 1024 * 1024
+
+        or not data.startswith(b'%PDF-')
+
+        or b'%%EOF' not in data[-4096:]
+    ):
+
+        raise CloudStorageError(
+            'Ongeldig PDF-evidencebestand: ' + name
+        )

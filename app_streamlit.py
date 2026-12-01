@@ -94,7 +94,7 @@ if UTILS_PATH not in sys.path:
 import helpers
 
 # STEP 9.2 IMPORT — canonical post-race evaluation
-from f1_pipeline.evaluation import evaluate_race as canonical_evaluate_race
+from ui.current_race import render_current_race_page
 
 # STEP 10.6a IMPORT — readiness presentation module
 from ui.readiness import (
@@ -2344,6 +2344,7 @@ tabs = st.tabs([
     "Prediction · Readiness & run",
     "Audit / diagnostics",
     "Post-race / Model KPI",
+    "Huidige race",
 ])
 
 # ============================================================
@@ -5042,89 +5043,10 @@ if st.button(
 # Tab 8 — Dashboard
 # ============================================================
 with tabs[7]:
-    # STEP 9.2 UI — canonical post-race action
-    st.subheader("Post-race action")
-
-    _evaluation_is_predicted = (
-        current_status == "predicted"
+    st.caption(
+        "Gebruik Huidige race voor de centrale "
+        "evaluatieactie en post-race audits."
     )
-
-    if current_status == "evaluated":
-        st.success(
-            "Deze race is reeds canonical geëvalueerd."
-        )
-    elif not _evaluation_is_predicted:
-        st.info(
-            "Evaluate race wordt actief zodra "
-            "RaceStatus = predicted."
-        )
-
-    _actual_fastest_lap_sec = st.number_input(
-        "Actual fastest lap (sec)",
-        min_value=0.0,
-        value=0.0,
-        step=0.001,
-        format="%.3f",
-        key="actual_fastest_lap_sec_input",
-        help=(
-            "Voer de officiële race fastest-lap tijd in seconden in. "
-            "evaluate_race berekent en bewaart alle KPI's canonical."
-        ),
-    )
-
-    _actual_fastest_lap_valid = (
-        _actual_fastest_lap_sec > 0.0
-    )
-
-    _evaluate_race_allowed = (
-        _evaluation_is_predicted
-        and _actual_fastest_lap_valid
-    )
-
-    _evaluate_race_button = st.button(
-        "Evaluate race",
-        key="canonical_evaluate_race_button",
-        disabled=not _evaluate_race_allowed,
-        help=(
-            "Alleen beschikbaar bij RaceStatus=predicted "
-            "en een positieve actual fastest-lap tijd."
-        ),
-    )
-
-    if _evaluate_race_button:
-
-        try:
-            _evaluation_result = (
-                canonical_evaluate_race(
-                    year=selected_year,
-                    gp_slug=selected_slug,
-                    actual_fastest_lap_sec=float(
-                        _actual_fastest_lap_sec
-                    ),
-                )
-            )
-
-        except Exception as exc:
-            st.error(
-                "Canonical race-evaluatie mislukt/geblokkeerd."
-            )
-            with st.expander(
-                "Technische details",
-                expanded=False,
-            ):
-                st.exception(exc)
-
-        else:
-            st.success(
-                "Race canonical geëvalueerd. "
-                "RaceStatus wordt refreshed."
-            )
-
-            st.session_state[
-                "post_race_evaluation_result"
-            ] = _evaluation_result
-
-            st.rerun()
 
     # STEP 8.6 UI CALL — post-race evaluation dashboard
     render_post_race_evaluation_dashboard(
@@ -5135,3 +5057,30 @@ with tabs[7]:
     )
 
     render_dashboard()
+
+
+# ============================================================
+# STEP 15D — CENTRAL CURRENT RACE PAGE
+# ============================================================
+
+with tabs[8]:
+
+    _current_race_evidence_dir = (
+        CONFIG.audit_dir
+        / "evidence"
+        / f"{int(selected_year)}_{selected_slug}"
+    )
+
+    render_current_race_page(
+        df_overview=df_overview,
+
+        year=selected_year,
+
+        gp_slug=selected_slug,
+
+        race_status=current_status,
+
+        weather_evidence_dir=(
+            _current_race_evidence_dir
+        ),
+    )
